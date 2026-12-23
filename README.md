@@ -10,10 +10,13 @@ I still need to go through a bunch of research papers and catch up on the latest
 
 This seems like an interesting rabbit hole to dive into, especially given the growing range of applications for ultrasonic communication. I'm curious to see how far I can push the limits of everyday hardware!!!
 
-## Try v1
+## Try v0.1
 
 Run `npm ci` and `npm run dev`, ill update this after the prod tests
 
+YES, and about 10 bit/s before framing, fair for a v0.1
+but gets lost if there is ANY disturbance, silent is MUSTTT
+
 ## License
 
-MIT
+MIT (will add in next commit)
