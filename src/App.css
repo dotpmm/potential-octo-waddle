@@ -1,42 +1,99 @@
-#root {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 2rem;
-  text-align: center;
+/* again, i loveee black bg's */
+
+.shell {
+    width: min(calc(100% - 40px), 520px);
+    margin: clamp(48px, 11vh, 96px) auto 40px;
 }
 
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: filter 300ms;
-}
-.logo:hover {
-  filter: drop-shadow(0 0 2em #646cffaa);
-}
-.logo.react:hover {
-  filter: drop-shadow(0 0 2em #61dafbaa);
+h1 {
+    margin: 0 0 40px;
+    font-size: 2.75rem;
+    font-weight: 650;
+    letter-spacing: -0.07em;
+    line-height: 1;
 }
 
-@keyframes logo-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+h2 {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 550;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  a:nth-of-type(2) .logo {
-    animation: logo-spin infinite 20s linear;
-  }
+.row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
 }
 
-.card {
-  padding: 2em;
+.count,
+.empty,
+.status {
+    color: #a6a6a6;
+}
+.count {
+    font-size: 0.8rem;
+}
+.count.over {
+    color: #ff9191;
 }
 
-.read-the-docs {
-  color: #888;
+textarea {
+    display: block;
+    width: 100%;
+    margin: 8px 0 12px;
+    padding: 12px;
+    border: 1px solid #474747;
+    border-radius: 6px;
+    color: inherit;
+    background: #000;
+    resize: vertical;
+}
+
+textarea::placeholder {
+    color: #8b8b8b;
+}
+
+button {
+    min-height: 44px;
+    padding: 7px 14px;
+    border: 1px solid #595959;
+    border-radius: 6px;
+    background: #000;
+    color: inherit;
+    cursor: pointer;
+}
+
+button:not(:disabled):hover {
+    border-color: #eee;
+}
+
+button.primary {
+    border-color: #eee;
+    background: #eee;
+    color: #000;
+}
+
+button:disabled {
+    opacity: 0.48;
+    cursor: default;
+}
+
+.receive {
+    margin-top: 38px;
+}
+
+.received,
+.empty {
+    margin: 10px 0 0;
+    min-height: 3rem;
+    font-size: 0.95rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.status {
+    min-height: 1.5rem;
+    margin: 10px 0 0;
+    font-size: 0.85rem;
 }
