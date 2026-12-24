@@ -10,13 +10,10 @@ I still need to go through a bunch of research papers and catch up on the latest
 
 This seems like an interesting rabbit hole to dive into, especially given the growing range of applications for ultrasonic communication. I'm curious to see how far I can push the limits of everyday hardware!!!
 
-## Try v0.1
+## v0.2 (made the tones shorter)
 
-Run `npm ci` and `npm run dev`, ill update this after the prod tests
-
-YES, and about 10 bit/s before framing, fair for a v0.1
-but gets lost if there is ANY disturbance, silent is MUSTTT
+The two tones now hold for 50 ms each. That puts the raw rate at 20 bit/s, twice v0.1. A CRC-8 checksum replaces the old XOR check. This changes the frame format a lil bit
 
 ## License
 
-MIT (will add in next commit)
+MIT

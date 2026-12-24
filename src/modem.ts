@@ -1,22 +1,25 @@
 /*
-
-THE MOST SIMPLEST LOGIC,
-this sends one bit per tone and listens for the same two tones.
-Ten bits a second buys a lot of time to think and catch
-
-again, not close to ronens implementation, but ehh, we atleast started
-
+the same 2 tones but now they are shorted by about 50% so total bandwidth is 20 bit/s (theoretically)
+and now we got CRC-8 checksum instead of XOR check which is more reliable
 */
 
 export const MAX_BYTES = 64;
 
 const FREQUENCIES = [18_500, 19_500];
+const BITS_PER_SECOND = 20;
 const TICKS_PER_BIT = 10;
 const TICKS_PER_BYTE = 8 * TICKS_PER_BIT;
 const PREFIX = [0xaa, 0xaa, 0xff];
 
 function checksum(bytes: Uint8Array) {
-  return bytes.reduce((sum, byte) => sum ^ byte, 0);
+  let crc = 0;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = ((crc << 1) ^ (crc & 128 ? 7 : 0)) & 255;
+    }
+  }
+  return crc;
 }
 
 export function encodeAudio(payload: Uint8Array, sampleRate: number) {
@@ -25,7 +28,7 @@ export function encodeAudio(payload: Uint8Array, sampleRate: number) {
   }
 
   const frame = [...PREFIX, payload.length, ...payload, checksum(payload), 0];
-  const bitSamples = Math.round(sampleRate / 10);
+  const bitSamples = Math.round(sampleRate / BITS_PER_SECOND);
   const samples = new Float32Array(frame.length * 8 * bitSamples);
   const fadeSamples = Math.round(sampleRate * 0.005);
   let offset = 0;
@@ -49,7 +52,8 @@ export function encodeAudio(payload: Uint8Array, sampleRate: number) {
 }
 
 export class ToneReceiver {
-  private readonly tickSamples: number;
+  private readonly tickWidths: number[];
+  private tickIndex = 0;
   private readonly coefficients: number[];
   private readonly previous = [0, 0];
   private readonly older = [0, 0];
@@ -62,7 +66,13 @@ export class ToneReceiver {
     sampleRate: number,
     private readonly onMessage: (text: string) => void,
   ) {
-    this.tickSamples = Math.round(sampleRate / 100);
+    const bitSamples = Math.round(sampleRate / BITS_PER_SECOND);
+    this.tickWidths = Array.from(
+      { length: TICKS_PER_BIT },
+      (_, i) =>
+        Math.floor(((i + 1) * bitSamples) / TICKS_PER_BIT) -
+        Math.floor((i * bitSamples) / TICKS_PER_BIT),
+    );
     this.coefficients = FREQUENCIES.map(
       (frequency) => 2 * Math.cos((2 * Math.PI * frequency) / sampleRate),
     );
@@ -80,14 +90,16 @@ export class ToneReceiver {
         this.previous[tone] = next;
       }
 
-      if (++this.sampleCount === this.tickSamples) {
+      const tickSamples = this.tickWidths[this.tickIndex];
+      if (++this.sampleCount === tickSamples) {
+        this.tickIndex = (this.tickIndex + 1) % TICKS_PER_BIT;
         const [zero, one] = this.coefficients.map((coefficient, tone) => {
           const a = this.previous[tone];
           const b = this.older[tone];
           return a * a + b * b - coefficient * a * b;
         });
         const enoughTone =
-          Math.max(zero, one) > 0.06 * this.tickSamples * this.inputPower;
+          Math.max(zero, one) > 0.06 * tickSamples * this.inputPower;
         const bit =
           enoughTone && zero > 2 * one
             ? 0
