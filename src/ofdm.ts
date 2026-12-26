@@ -1,7 +1,7 @@
 /*
 so here, this modem (called the whisper)
 finds a chirp, then reads phase changes on a
-row of near-ultrasonic carriers (the 2 to 48 bump) */
+row of high-frequency carriers (the 2 to 48 bump) */
 
 import { fft, relative, times, type Point } from "./spectrum";
 
@@ -14,13 +14,15 @@ const PREFIX = 256;
 const SYMBOL = SIZE + PREFIX;
 const CHIRP = 640;
 const GAP = 256;
-const CARRIERS = Array.from({ length: 48 }, (_, i) => i + 385);
+const CARRIERS = Array.from({ length: 48 }, (_, i) => i + 128);
+const CHIRP_START = CARRIERS[0] * SAMPLE_RATE / SIZE;
+const CHIRP_END = CARRIERS[CARRIERS.length - 1] * SAMPLE_RATE / SIZE;
 const PHASES: Point[] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const TRAINING = CARRIERS.map((_, i) => PHASES[((Math.imul(i + 1, 0x45d9f3b) >>> 16) ^ i) & 3]);
 const CHIRP_PHASES = Array.from({ length: CHIRP }, (_, i) => {
   const t = i / SAMPLE_RATE;
-  const sweep = 2050 * SAMPLE_RATE / CHIRP;
-  const phase = 2 * Math.PI * (18100 * t + 0.5 * sweep * t * t);
+  const sweep = (CHIRP_END - CHIRP_START) * SAMPLE_RATE / CHIRP;
+  const phase = 2 * Math.PI * (CHIRP_START * t + 0.5 * sweep * t * t);
   const fade = Math.sin(Math.PI * i / (CHIRP - 1));
   return [fade * Math.cos(phase), fade * Math.sin(phase)] as const;
 });
@@ -65,7 +67,8 @@ function writeSymbol(out: Float32Array, start: number, points: Point[]) {
 
 function readSymbol(input: number[], start: number) {
   const real = new Float64Array(SIZE);
-  for (let i = 0; i < SIZE; i++) real[i] = input[start + PREFIX - 48 + i];
+  // Leave equal room for an early or late chirp lock within the cyclic prefix.
+  for (let i = 0; i < SIZE; i++) real[i] = input[start + PREFIX / 2 + i];
   const imag = new Float64Array(SIZE);
   fft(real, imag);
   return CARRIERS.map(bin => [real[bin], imag[bin]] as const);

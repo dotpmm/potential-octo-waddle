@@ -18,9 +18,9 @@ This seems like an interesting rabbit hole to dive into, especially given the gr
 
   binary FSK (frequency-shift keying) is just a fancy name for what we were doing with 18.5 kHz as 0 and 19.5 kHz as 1. and OFDM (orthogonal frequency-division multiplexing) is the newer, brutal approach we are taking. basically, we went from choosing between 2 tones to send one bit at a time to using 48 tones to carry bits in parallel
 
-  the frequencies span roughly from 18.05 to 20.25 kHz. they're spaced so that the receiver can separate them with a calculation called an FFT (Fast Fourier Transform)(flashbacks), which takes a whole block of sound and figures out how strong each tone is and how its wave is aligned, crazy math
+  the frequencies now span roughly from 6 to 8.2 kHz. the original 18.05 to 20.25 kHz band was too easy for the audio path to filter out, so this version uses audible tones. they're spaced so that the receiver can separate them with a calculation called an FFT (Fast Fourier Transform)(flashbacks), which takes a whole block of sound and figures out how strong each tone is and how its wave is aligned, crazy math
 
-  this whole thing bumps our raw rate from 20 bps to a whopping 1000bps. but wait... that's the theoretical rate before packet overhead, including the chirp, reference block, header, checksum, and padding. ill come back and update this once i test it on real hardware.s
+  this whole thing bumps our raw rate from 20 bps to a whopping 1,800 bps. but again... that's the theoretical rate before packet overhead, including the chirp, reference block, header, checksum, and padding. ill come back and update this once i test it on real hardware
 
 - bits encoded by flipping waves
 

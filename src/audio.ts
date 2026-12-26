@@ -14,10 +14,8 @@ export interface TransferStats {
 }
 
 function checkSampleRate(context: AudioContext) {
-  if (context.sampleRate <= 39_000) {
-    throw new Error(
-      "This audio device needs a higher sample rate for the two tones. UNSUPPORTED mediaDevice",
-    );
+  if (context.sampleRate !== SAMPLE_RATE) {
+    throw new Error("Klang needs a 48 kHz audio context.");
   }
 }
 
@@ -93,16 +91,25 @@ export async function listenAudio(
     });
     capture = new AudioWorkletNode(context, "klang-capture", {
       numberOfInputs: 1,
-      numberOfOutputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
     });
-    capture.port.onmessage = (event: MessageEvent<Float32Array>) =>
+    let ready = false;
+    capture.port.onmessage = (event: MessageEvent<Float32Array>) => {
+      if (!ready) {
+        ready = true;
+        onReady();
+      }
       receiver.push(event.data);
+    };
+    // Pull the capture node from the destination. Its output buffer stays silent.
+    capture.connect(context.destination);
     context.createMediaStreamSource(stream).connect(capture);
-    onReady();
     await new Promise<void>((resolve) =>
       signal.addEventListener("abort", () => resolve(), { once: true }),
     );
   } finally {
+    capture?.disconnect();
     capture?.port.close();
     stream?.getTracks().forEach((track) => track.stop());
     await context.close();
