@@ -1,7 +1,7 @@
 /* just 2 buttons, enough */
 
 import { useEffect, useRef, useState } from "react";
-import { listenAudio, sendAudio, type TransferStats } from "./audio";
+import { listenAudio, sendAudio, type ReceiveDiagnostics, type TransferStats } from "./audio";
 import { FRAME_BYTES as MAX_BYTES } from "./ofdm";
 import "./App.css";
 
@@ -18,6 +18,7 @@ function App() {
   const [received, setReceived] = useState<{ text: string; stats: TransferStats } | null>(null);
   const [mode, setMode] = useState<Mode>("idle");
   const [status, setStatus] = useState("");
+  const [diagnostics, setDiagnostics] = useState<ReceiveDiagnostics | null>(null);
   const action = useRef<AbortController | null>(null);
   const payload = new TextEncoder().encode(text);
   const tooLong = payload.length > MAX_BYTES;
@@ -38,10 +39,12 @@ function App() {
         if (!controller.signal.aborted) setSent(stats);
         setStatus(controller.signal.aborted ? "Stopped." : "Played.");
       } else {
+        setDiagnostics(null);
         await listenAudio(
           controller.signal,
           (text, stats) => setReceived({ text, stats }),
           () => setMode("listening"),
+          setDiagnostics,
         );
       }
     } catch (error) {
@@ -122,6 +125,20 @@ function App() {
         <div className="transfer-stats" role="status">
           {received && `Last receive · ${formatTransfer(received.stats)}`}
         </div>
+        {diagnostics && (
+          <details className="transfer-stats">
+            <summary>Receiver diagnostics</summary>
+            <ul>
+              <li>Audio input · {diagnostics.sampleRate / 1_000} kHz</li>
+              <li>Peak in modem band · {diagnostics.peakDb === null ? "Silence" : `${diagnostics.peakDb} dBFS`}</li>
+              <li>Best chirp match · {diagnostics.bestChirpMatch.toFixed(2)}</li>
+              <li>Chirps detected · {diagnostics.chirps}</li>
+              <li>Headers rejected · {diagnostics.rejectedHeaders}</li>
+              <li>Payloads rejected · {diagnostics.rejectedPayloads}</li>
+              <li>Messages decoded · {diagnostics.decoded}</li>
+            </ul>
+          </details>
+        )}
       </section>
       <p className="status" role="status">
         {status}

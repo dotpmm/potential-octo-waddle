@@ -105,6 +105,13 @@ export function modulate({ kind, data }: Packet) {
 }
 
 export class OfdmReceiver {
+  readonly diagnostics = {
+    bestChirpMatch: 0,
+    chirps: 0,
+    rejectedHeaders: 0,
+    rejectedPayloads: 0,
+    decoded: 0,
+  };
   private input: number[] = [];
   private cursor = 0;
   private symbolStart = 0;
@@ -128,6 +135,7 @@ export class OfdmReceiver {
           this.cursor = start;
           return;
         }
+        this.diagnostics.chirps++;
         this.points = readSymbol(this.input, this.symbolStart);
         this.symbolStart += SYMBOL;
       }
@@ -142,6 +150,7 @@ export class OfdmReceiver {
         const header = bytesOf(soft.slice(0, 32));
         const length = header[1] * 256 + header[2];
         if (length > FRAME_BYTES || (crc32(header.subarray(0, 3)) & 255) !== header[3]) {
+          this.diagnostics.rejectedHeaders++;
           this.reset(this.cursor + CHIRP);
         } else {
           this.header = header;
@@ -156,7 +165,12 @@ export class OfdmReceiver {
         const kind = this.header[0];
         const frameSamples = this.symbolStart - this.cursor;
         this.reset(this.symbolStart - 80);
-        if (valid) this.receive({ kind, data }, frameSamples);
+        if (valid) {
+          this.diagnostics.decoded++;
+          this.receive({ kind, data }, frameSamples);
+        } else {
+          this.diagnostics.rejectedPayloads++;
+        }
       }
     }
   }
@@ -176,7 +190,9 @@ export class OfdmReceiver {
 
   private findChirp() {
     while (this.cursor + CHIRP + 64 <= this.input.length) {
-      if (this.score(this.cursor) < 0.43) {
+      const candidate = this.score(this.cursor);
+      this.diagnostics.bestChirpMatch = Math.max(this.diagnostics.bestChirpMatch, candidate);
+      if (candidate < 0.43) {
         this.cursor += 8;
         continue;
       }
@@ -189,6 +205,7 @@ export class OfdmReceiver {
           best = i;
         }
       }
+      this.diagnostics.bestChirpMatch = Math.max(this.diagnostics.bestChirpMatch, score);
       this.cursor = best;
       return best;
     }

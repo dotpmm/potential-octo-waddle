@@ -13,6 +13,11 @@ export interface TransferStats {
   seconds: number;
 }
 
+export type ReceiveDiagnostics = OfdmReceiver["diagnostics"] & {
+  peakDb: number | null;
+  sampleRate: number;
+};
+
 function checkSampleRate(context: AudioContext) {
   if (context.sampleRate !== SAMPLE_RATE) {
     throw new Error("Klang needs a 48 kHz audio context.");
@@ -57,6 +62,7 @@ export async function listenAudio(
   signal: AbortSignal,
   onMessage: (text: string, stats: TransferStats) => void,
   onReady: () => void,
+  onDiagnostics: (diagnostics: ReceiveDiagnostics) => void,
 ) {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("Microphone access needs HTTPS or localhost.");
@@ -65,6 +71,7 @@ export async function listenAudio(
   const context = new AudioContext({ sampleRate: SAMPLE_RATE });
   let stream: MediaStream | undefined;
   let capture: AudioWorkletNode | undefined;
+  let cleanupCapture: (() => void) | undefined;
 
   try {
     await context.resume();
@@ -89,26 +96,61 @@ export async function listenAudio(
         seconds: frameSamples / context.sampleRate,
       });
     });
-    capture = new AudioWorkletNode(context, "klang-capture", {
+    const node = new AudioWorkletNode(context, "klang-capture", {
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [1],
     });
-    let ready = false;
-    capture.port.onmessage = (event: MessageEvent<Float32Array>) => {
-      if (!ready) {
-        ready = true;
-        onReady();
-      }
-      receiver.push(event.data);
-    };
+    capture = node;
+    // Keep out-of-band sound from dominating the chirp detector's energy estimate.
+    const highpass = context.createBiquadFilter();
+    highpass.type = "highpass";
+    highpass.frequency.value = 5_000;
+    highpass.Q.value = -3;
+    const lowpass = context.createBiquadFilter();
+    lowpass.type = "lowpass";
+    lowpass.frequency.value = 9_500;
+    lowpass.Q.value = -3;
     // Pull the capture node from the destination. Its output buffer stays silent.
-    capture.connect(context.destination);
-    context.createMediaStreamSource(stream).connect(capture);
-    await new Promise<void>((resolve) =>
-      signal.addEventListener("abort", () => resolve(), { once: true }),
-    );
+    node.connect(context.destination);
+    context.createMediaStreamSource(stream).connect(highpass).connect(lowpass).connect(node);
+    await new Promise<void>((resolve, reject) => {
+      let ready = false;
+      let peak = 0;
+      let lastReport = -Infinity;
+      const startupTimeout = window.setTimeout(() => {
+        reject(new Error("The microphone opened, but no audio samples arrived."));
+      }, 5_000);
+      const stop = () => resolve();
+      signal.addEventListener("abort", stop, { once: true });
+      node.onprocessorerror = () => reject(new Error("The microphone audio processor stopped."));
+      node.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        if (!ready) {
+          ready = true;
+          window.clearTimeout(startupTimeout);
+          onReady();
+        }
+        for (const sample of event.data) peak = Math.max(peak, Math.abs(sample));
+        receiver.push(event.data);
+        const now = performance.now();
+        if (now - lastReport >= 200) {
+          lastReport = now;
+          onDiagnostics({
+            ...receiver.diagnostics,
+            sampleRate: context.sampleRate,
+            peakDb: peak > 0 ? Math.round(20 * Math.log10(peak)) : null,
+          });
+        }
+      };
+      cleanupCapture = () => {
+        window.clearTimeout(startupTimeout);
+        signal.removeEventListener("abort", stop);
+        node.onprocessorerror = null;
+        node.port.onmessage = null;
+      };
+    });
   } finally {
+    cleanupCapture?.();
     capture?.disconnect();
     capture?.port.close();
     stream?.getTracks().forEach((track) => track.stop());
