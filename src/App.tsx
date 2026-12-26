@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { listenAudio, sendAudio } from "./audio";
-import { MAX_BYTES } from "./modem";
+import { FRAME_BYTES as MAX_BYTES } from "./ofdm";
 import "./App.css";
 
 type Mode = "idle" | "sending" | "starting" | "listening";

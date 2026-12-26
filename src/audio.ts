@@ -1,26 +1,24 @@
-/*
-connects the two-tone modem to the browser’s speaker and microphone,
-*/
+/* we are calling it the whispr modem  */
 
 import captureUrl from "./capture.ts?worker&url";
-import { encodeAudio, ToneReceiver } from "./modem";
+import { modulate, OfdmReceiver, SAMPLE_RATE } from "./ofdm";
 
 function checkSampleRate(context: AudioContext) {
   if (context.sampleRate <= 39_000) {
     throw new Error(
-      "This audio device needs a higher sample rate for the two tones.",
+      "This audio device needs a higher sample rate for the two tones. UNSUPPORTED mediaDevice",
     );
   }
 }
 
 export async function sendAudio(payload: Uint8Array, signal: AbortSignal) {
-  const context = new AudioContext();
+  const context = new AudioContext({ sampleRate: SAMPLE_RATE });
   try {
     await context.resume();
     signal.throwIfAborted();
     checkSampleRate(context);
 
-    const samples = encodeAudio(payload, context.sampleRate);
+    const samples = modulate({ kind: 0, data: payload });
     const buffer = context.createBuffer(1, samples.length, context.sampleRate);
     buffer.getChannelData(0).set(samples);
     const source = context.createBufferSource();
@@ -52,7 +50,7 @@ export async function listenAudio(
     throw new Error("Microphone access needs HTTPS or localhost.");
   }
 
-  const context = new AudioContext();
+  const context = new AudioContext({ sampleRate: SAMPLE_RATE });
   let stream: MediaStream | undefined;
   let capture: AudioWorkletNode | undefined;
 
@@ -72,7 +70,7 @@ export async function listenAudio(
     await context.audioWorklet.addModule(captureUrl);
     signal.throwIfAborted();
 
-    const receiver = new ToneReceiver(context.sampleRate, onMessage);
+    const receiver = new OfdmReceiver(packet => onMessage(new TextDecoder().decode(packet.data)));
     capture = new AudioWorkletNode(context, "klang-capture", {
       numberOfInputs: 1,
       numberOfOutputs: 0,
