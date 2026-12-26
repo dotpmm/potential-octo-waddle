@@ -20,7 +20,7 @@ This seems like an interesting rabbit hole to dive into, especially given the gr
 
   the frequencies now span roughly from 6 to 8.2 kHz. the original 18.05 to 20.25 kHz band was too easy for the audio path to filter out, so this version uses audible tones. they're spaced so that the receiver can separate them with a calculation called an FFT (Fast Fourier Transform)(flashbacks), which takes a whole block of sound and figures out how strong each tone is and how its wave is aligned, crazy math
 
-  this whole thing bumps our raw rate from 20 bps to a whopping 1,800 bps. but again... that's the theoretical rate before packet overhead, including the chirp, reference block, header, checksum, and padding. ill come back and update this once i test it on real hardware
+  the raw rate is now about 1,286 bps, up from 20 bps in v0.2. we extended the guard interval from about 5.3 ms to 16 ms so echoes have more time to settle before the receiver reads the next block. the raw rate is before error correction and packet overhead
 
 - bits encoded by flipping waves
 
@@ -30,7 +30,7 @@ This seems like an interesting rabbit hole to dive into, especially given the gr
 
   a short rising chirp gives the receiver a start marker. then a reference block gives it something to compare the first data-bearing block against. the header tells it the packet type and length, and the message itself gets a CRC-32 checksum. we also bumped the maximum message size from 64 to 512 bytes
 
-  the payload now uses Hamming error correction. four carriers out of every twelve carry parity bits, so each block carries four payload bytes instead of six. that gives up to 1,200 payload bit/s before framing and the CRC. 
+  the payload now uses Hamming error correction. four carriers out of every twelve carry parity bits, so each block carries four payload bytes instead of six. that gives up to about 857 payload bit/s before framing and the CRC.
 
 
 ## Progress : 

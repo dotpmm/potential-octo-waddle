@@ -11,11 +11,13 @@ export const FRAME_BYTES = 512;
 export const TRAILING_SILENCE_SAMPLES = 192;
 
 const SIZE = 1024;
-const PREFIX = 256;
+const PREFIX = 768;
+const FFT_END_MARGIN = 128;
 const SYMBOL = SIZE + PREFIX;
 const CHIRP = 640;
 const GAP = 256;
-const FEC_FLAG = 0x80;
+const FRAME_FORMAT = 0xc0;
+const LENGTH_HIGH_MASK = 0x03;
 const CRC_BYTES = 4;
 const CARRIERS = Array.from({ length: 48 }, (_, i) => i + 128);
 const CHIRP_START = CARRIERS[0] * SAMPLE_RATE / SIZE;
@@ -70,8 +72,8 @@ function writeSymbol(out: Float32Array, start: number, points: Point[]) {
 
 function readSymbol(input: number[], start: number) {
   const real = new Float64Array(SIZE);
-  // Leave equal room for an early or late chirp lock within the cyclic prefix.
-  for (let i = 0; i < SIZE; i++) real[i] = input[start + PREFIX / 2 + i];
+  // Start late in the prefix so delayed paths settle before the FFT window.
+  for (let i = 0; i < SIZE; i++) real[i] = input[start + PREFIX - FFT_END_MARGIN + i];
   const imag = new Float64Array(SIZE);
   fft(real, imag);
   return CARRIERS.map(bin => [real[bin], imag[bin]] as const);
@@ -79,7 +81,7 @@ function readSymbol(input: number[], start: number) {
 
 export function modulate({ kind, data }: Packet) {
   if (data.length > FRAME_BYTES) throw new RangeError("Frame is too long.");
-  const header = Uint8Array.of(kind, FEC_FLAG | (data.length >> 8), data.length & 255, 0);
+  const header = Uint8Array.of(kind, FRAME_FORMAT | (data.length >> 8), data.length & 255, 0);
   header[3] = crc32(header.subarray(0, 3)) & 255;
   const payload = new Uint8Array(data.length + CRC_BYTES);
   payload.set(data);
@@ -153,8 +155,8 @@ export class OfdmReceiver {
 
       if (!this.frame) {
         const header = bytesOf(soft.slice(0, 32));
-        const length = (header[1] & ~FEC_FLAG) * 256 + header[2];
-        if (!(header[1] & FEC_FLAG) || length > FRAME_BYTES ||
+        const length = (header[1] & LENGTH_HIGH_MASK) * 256 + header[2];
+        if ((header[1] & ~LENGTH_HIGH_MASK) !== FRAME_FORMAT || length > FRAME_BYTES ||
             (crc32(header.subarray(0, 3)) & 255) !== header[3]) {
           this.diagnostics.rejectedHeaders++;
           this.reset(this.cursor + CHIRP);

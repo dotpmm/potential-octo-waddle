@@ -63,6 +63,7 @@ export async function listenAudio(
   onMessage: (text: string, stats: TransferStats) => void,
   onReady: () => void,
   onDiagnostics: (diagnostics: ReceiveDiagnostics) => void,
+  onSamples: (samples: Float32Array) => void,
 ) {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("Microphone access needs HTTPS or localhost.");
@@ -131,6 +132,7 @@ export async function listenAudio(
           onReady();
         }
         for (const sample of event.data) peak = Math.max(peak, Math.abs(sample));
+        onSamples(event.data);
         receiver.push(event.data);
         const now = performance.now();
         if (now - lastReport >= 200) {
