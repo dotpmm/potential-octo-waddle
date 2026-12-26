@@ -8,6 +8,8 @@ import {
   TRAILING_SILENCE_SAMPLES,
 } from "./ofdm";
 
+const MIN_OUTPUT_DRAIN_SECONDS = 0.25;
+
 export interface TransferStats {
   bytes: number;
   seconds: number;
@@ -32,7 +34,14 @@ export async function sendAudio(payload: Uint8Array, signal: AbortSignal) {
     checkSampleRate(context);
 
     const samples = modulate({ kind: 0, data: payload });
-    const buffer = context.createBuffer(1, samples.length, context.sampleRate);
+    // onended follows the render clock. Keep the output stream open while
+    // the final samples are still queued for the speakers.
+    const outputDrainSeconds = Math.max(
+      MIN_OUTPUT_DRAIN_SECONDS,
+      context.baseLatency + (context.outputLatency ?? 0),
+    );
+    const outputDrainSamples = Math.ceil(outputDrainSeconds * context.sampleRate);
+    const buffer = context.createBuffer(1, samples.length + outputDrainSamples, context.sampleRate);
     buffer.getChannelData(0).set(samples);
     const source = context.createBufferSource();
     source.buffer = buffer;
