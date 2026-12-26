@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { listenAudio, sendAudio, type ReceiveDiagnostics, type TransferStats } from "./audio";
-import { FRAME_BYTES as MAX_BYTES } from "./ofdm";
+import { FRAME_BYTES as MAX_BYTES, type Band } from "./ofdm";
 import { recordingWav, RECORDING_SAMPLES } from "./recording";
 import "./App.css";
 
@@ -18,6 +18,7 @@ function App() {
   const [sent, setSent] = useState<TransferStats | null>(null);
   const [received, setReceived] = useState<{ text: string; stats: TransferStats } | null>(null);
   const [mode, setMode] = useState<Mode>("idle");
+  const [band, setBand] = useState<Band>("standard");
   const [status, setStatus] = useState("");
   const [diagnostics, setDiagnostics] = useState<ReceiveDiagnostics | null>(null);
   const [isRecording, setIsRecording] = useState(false);
@@ -67,13 +68,14 @@ function App() {
 
     try {
       if (direction === "send") {
-        const stats = await sendAudio(payload, controller.signal);
+        const stats = await sendAudio(payload, controller.signal, band);
         if (!controller.signal.aborted) setSent(stats);
         setStatus(controller.signal.aborted ? "Stopped." : "Played.");
       } else {
         setDiagnostics(null);
         await listenAudio(
           controller.signal,
+          band,
           (text, stats) => setReceived({ text, stats }),
           () => setMode("listening"),
           setDiagnostics,
@@ -100,6 +102,21 @@ function App() {
   return (
     <main className="shell">
       <h1>klang</h1>
+
+      <div className="band-control">
+        <label htmlFor="band">Frequency band</label>
+        <select
+          id="band"
+          value={band}
+          disabled={mode !== "idle"}
+          aria-describedby="band-help"
+          onChange={(event) => setBand(event.target.value === "quiet" ? "quiet" : "standard")}
+        >
+          <option value="standard">Standard · 6–8.2 kHz</option>
+          <option value="quiet">Quiet · 18–20.2 kHz</option>
+        </select>
+        <p id="band-help">Select the same band on both devices.</p>
+      </div>
 
       <section aria-labelledby="send-title">
         <div className="row">

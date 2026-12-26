@@ -2,10 +2,12 @@
 
 import captureUrl from "./capture.ts?worker&url";
 import {
+  BANDS,
   modulate,
   OfdmReceiver,
   SAMPLE_RATE,
   TRAILING_SILENCE_SAMPLES,
+  type Band,
 } from "./ofdm";
 
 const MIN_OUTPUT_DRAIN_SECONDS = 0.25;
@@ -26,14 +28,14 @@ function checkSampleRate(context: AudioContext) {
   }
 }
 
-export async function sendAudio(payload: Uint8Array, signal: AbortSignal) {
+export async function sendAudio(payload: Uint8Array, signal: AbortSignal, band: Band) {
   const context = new AudioContext({ sampleRate: SAMPLE_RATE });
   try {
     await context.resume();
     signal.throwIfAborted();
     checkSampleRate(context);
 
-    const samples = modulate({ kind: 0, data: payload });
+    const samples = modulate({ kind: 0, data: payload }, band);
     // onended follows the render clock. Keep the output stream open while
     // the final samples are still queued for the speakers.
     const outputDrainSeconds = Math.max(
@@ -69,6 +71,7 @@ export async function sendAudio(payload: Uint8Array, signal: AbortSignal) {
 
 export async function listenAudio(
   signal: AbortSignal,
+  band: Band,
   onMessage: (text: string, stats: TransferStats) => void,
   onReady: () => void,
   onDiagnostics: (diagnostics: ReceiveDiagnostics) => void,
@@ -105,7 +108,7 @@ export async function listenAudio(
         bytes: packet.data.length,
         seconds: frameSamples / context.sampleRate,
       });
-    });
+    }, band);
     const node = new AudioWorkletNode(context, "klang-capture", {
       numberOfInputs: 1,
       numberOfOutputs: 1,
@@ -115,11 +118,11 @@ export async function listenAudio(
     // Keep out-of-band sound from dominating the chirp detector's energy estimate.
     const highpass = context.createBiquadFilter();
     highpass.type = "highpass";
-    highpass.frequency.value = 5_000;
+    highpass.frequency.value = BANDS[band].highpassHz;
     highpass.Q.value = -3;
     const lowpass = context.createBiquadFilter();
     lowpass.type = "lowpass";
-    lowpass.frequency.value = 9_500;
+    lowpass.frequency.value = BANDS[band].lowpassHz;
     lowpass.Q.value = -3;
     // Pull the capture node from the destination. Its output buffer stays silent.
     node.connect(context.destination);

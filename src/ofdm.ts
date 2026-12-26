@@ -19,19 +19,32 @@ const GAP = 256;
 const FRAME_FORMAT = 0xc0;
 const LENGTH_HIGH_MASK = 0x03;
 const CRC_BYTES = 4;
-const CARRIERS = Array.from({ length: 48 }, (_, i) => i + 128);
-const CHIRP_START = CARRIERS[0] * SAMPLE_RATE / SIZE;
-const CHIRP_END = CARRIERS[CARRIERS.length - 1] * SAMPLE_RATE / SIZE;
+const CARRIER_COUNT = 48;
 const PHASES: Point[] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-const TRAINING = CARRIERS.map((_, i) => PHASES[((Math.imul(i + 1, 0x45d9f3b) >>> 16) ^ i) & 3]);
-const CHIRP_PHASES = Array.from({ length: CHIRP }, (_, i) => {
-  const t = i / SAMPLE_RATE;
-  const sweep = (CHIRP_END - CHIRP_START) * SAMPLE_RATE / CHIRP;
-  const phase = 2 * Math.PI * (CHIRP_START * t + 0.5 * sweep * t * t);
-  const fade = Math.sin(Math.PI * i / (CHIRP - 1));
-  return [fade * Math.cos(phase), fade * Math.sin(phase)] as const;
-});
-const CHIRP_POWER = CHIRP_PHASES.reduce((sum, [x, y]) => sum + x * x + y * y, 0);
+const TRAINING = Array.from({ length: CARRIER_COUNT }, (_, i) =>
+  PHASES[((Math.imul(i + 1, 0x45d9f3b) >>> 16) ^ i) & 3],
+);
+
+function createBand(firstBin: number, highpassHz: number, lowpassHz: number) {
+  const carriers = Array.from({ length: CARRIER_COUNT }, (_, i) => firstBin + i);
+  const chirpStart = carriers[0] * SAMPLE_RATE / SIZE;
+  const chirpEnd = carriers[carriers.length - 1] * SAMPLE_RATE / SIZE;
+  const sweep = (chirpEnd - chirpStart) * SAMPLE_RATE / CHIRP;
+  const chirpPhases = Array.from({ length: CHIRP }, (_, i) => {
+    const t = i / SAMPLE_RATE;
+    const phase = 2 * Math.PI * (chirpStart * t + 0.5 * sweep * t * t);
+    const fade = Math.sin(Math.PI * i / (CHIRP - 1));
+    return [fade * Math.cos(phase), fade * Math.sin(phase)] as const;
+  });
+  const chirpPower = chirpPhases.reduce((sum, [x, y]) => sum + x * x + y * y, 0);
+  return { carriers, chirpPhases, chirpPower, highpassHz, lowpassHz };
+}
+
+export const BANDS = {
+  standard: createBand(128, 5_000, 9_500),
+  quiet: createBand(384, 17_000, 21_500),
+};
+export type Band = keyof typeof BANDS;
 
 export function crc32(bytes: Uint8Array) {
   let crc = -1;
@@ -57,29 +70,29 @@ export interface Packet {
   data: Uint8Array;
 }
 
-function writeSymbol(out: Float32Array, start: number, points: Point[]) {
+function writeSymbol(out: Float32Array, start: number, points: Point[], carriers: number[]) {
   const real = new Float64Array(SIZE);
   const imag = new Float64Array(SIZE);
-  CARRIERS.forEach((bin, i) => {
+  carriers.forEach((bin, i) => {
     real[bin] = real[SIZE - bin] = points[i][0];
     imag[bin] = points[i][1];
     imag[SIZE - bin] = -points[i][1];
   });
   fft(real, imag, true);
-  const scale = SIZE / (3 * Math.sqrt(2 * CARRIERS.length));
+  const scale = SIZE / (3 * Math.sqrt(2 * carriers.length));
   for (let i = 0; i < SYMBOL; i++) out[start + i] = real[(i + SIZE - PREFIX) % SIZE] * scale;
 }
 
-function readSymbol(input: number[], start: number) {
+function readSymbol(input: number[], start: number, carriers: number[]) {
   const real = new Float64Array(SIZE);
   // Start late in the prefix so delayed paths settle before the FFT window.
   for (let i = 0; i < SIZE; i++) real[i] = input[start + PREFIX - FFT_END_MARGIN + i];
   const imag = new Float64Array(SIZE);
   fft(real, imag);
-  return CARRIERS.map(bin => [real[bin], imag[bin]] as const);
+  return carriers.map(bin => [real[bin], imag[bin]] as const);
 }
 
-export function modulate({ kind, data }: Packet) {
+export function modulate({ kind, data }: Packet, band: Band = "standard") {
   if (data.length > FRAME_BYTES) throw new RangeError("Frame is too long.");
   const header = Uint8Array.of(kind, FRAME_FORMAT | (data.length >> 8), data.length & 255, 0);
   header[3] = crc32(header.subarray(0, 3)) & 255;
@@ -89,17 +102,18 @@ export function modulate({ kind, data }: Packet) {
   const headerBits = bitsOf(header);
   const count = Math.ceil(payload.length / PAYLOAD_BYTES_PER_SYMBOL);
   const out = new Float32Array(CHIRP + GAP + SYMBOL * (2 + count) + TRAILING_SILENCE_SAMPLES);
-  CHIRP_PHASES.forEach(([x], i) => { out[i] = x * 0.55; });
+  const { carriers, chirpPhases } = BANDS[band];
+  chirpPhases.forEach(([x], i) => { out[i] = x * 0.55; });
   let points = TRAINING;
   let start = CHIRP + GAP;
-  writeSymbol(out, start, points);
+  writeSymbol(out, start, points, carriers);
   start += SYMBOL;
 
   for (const bits of [headerBits, ...Array.from({ length: count }, (_, i) =>
     encodePayloadSymbol(payload, i * PAYLOAD_BYTES_PER_SYMBOL),
   )]) {
     points = points.map((point, i) => times(point, bits[i] ? [-1, 0] : [1, 0]));
-    writeSymbol(out, start, points);
+    writeSymbol(out, start, points, carriers);
     start += SYMBOL;
   }
   let peak = 1;
@@ -126,7 +140,14 @@ export class OfdmReceiver {
   private frameOffset = 0;
   private frameCorrections = 0;
 
-  constructor(private readonly receive: (packet: Packet, frameSamples: number) => void) {}
+  private readonly band: (typeof BANDS)[Band];
+
+  constructor(
+    private readonly receive: (packet: Packet, frameSamples: number) => void,
+    band: Band = "standard",
+  ) {
+    this.band = BANDS[band];
+  }
 
   push(chunk: Float32Array) {
     for (const sample of chunk) this.input.push(sample);
@@ -143,12 +164,12 @@ export class OfdmReceiver {
           return;
         }
         this.diagnostics.chirps++;
-        this.points = readSymbol(this.input, this.symbolStart);
+        this.points = readSymbol(this.input, this.symbolStart, this.band.carriers);
         this.symbolStart += SYMBOL;
       }
 
       if (this.input.length < this.symbolStart + SYMBOL) return;
-      const next = readSymbol(this.input, this.symbolStart);
+      const next = readSymbol(this.input, this.symbolStart, this.band.carriers);
       this.symbolStart += SYMBOL;
       const soft = next.map((point, i) => relative(point, this.points![i])[0]);
       this.points = next;
@@ -187,16 +208,17 @@ export class OfdmReceiver {
   }
 
   private score(start: number) {
+    const { chirpPhases, chirpPower } = this.band;
     let real = 0;
     let imag = 0;
     let energy = 0;
     for (let i = 0; i < CHIRP; i += 2) {
       const x = this.input[start + i];
-      real += x * CHIRP_PHASES[i][0];
-      imag += x * CHIRP_PHASES[i][1];
+      real += x * chirpPhases[i][0];
+      imag += x * chirpPhases[i][1];
       energy += x * x;
     }
-    return energy > 1e-8 ? 4 * (real * real + imag * imag) / (energy * CHIRP_POWER) : 0;
+    return energy > 1e-8 ? 4 * (real * real + imag * imag) / (energy * chirpPower) : 0;
   }
 
   private findChirp() {

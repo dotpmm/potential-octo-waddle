@@ -19,6 +19,29 @@ h2 {
     font-weight: 550;
 }
 
+.band-control {
+    margin-bottom: 28px;
+    font-size: 0.9rem;
+}
+
+.band-control select {
+    display: block;
+    min-height: 44px;
+    margin-top: 8px;
+    padding: 7px 10px;
+    border: 1px solid #595959;
+    border-radius: 6px;
+    background: #000;
+    color: inherit;
+    font: inherit;
+}
+
+.band-control p {
+    margin: 6px 0 0;
+    color: #a6a6a6;
+    font-size: 0.8rem;
+}
+
 .row {
     display: flex;
     align-items: center;

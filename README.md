@@ -20,6 +20,8 @@ This seems like an interesting rabbit hole to dive into, especially given the gr
 
   the frequencies now span roughly from 6 to 8.2 kHz. the original 18.05 to 20.25 kHz band was too easy for the audio path to filter out, so this version uses audible tones. they're spaced so that the receiver can separate them with a calculation called an FFT (Fast Fourier Transform)(flashbacks), which takes a whole block of sound and figures out how strong each tone is and how its wave is aligned, crazy math
 
+  Whisprr uses 6–8.2 kHz and Quiet uses 18–20.2 kHz. pick the same band on both devices. both send the same number of bits per block, but Quiet can have less range on speakers or mics that cut high frequencies...
+
   the raw rate is now about 1,286 bps, up from 20 bps in v0.2. we extended the guard interval from about 5.3 ms to 16 ms so echoes have more time to settle before the receiver reads the next block. the raw rate is before error correction and packet overhead
 
 - bits encoded by flipping waves
@@ -37,7 +39,7 @@ This seems like an interesting rabbit hole to dive into, especially given the gr
 
 - v0.1 : 2 tones , but now much faster, about 10bps before framing
 - v0.2 : The two tones now hold for 50 ms each (shorted hold period for more bandwidth). That puts the raw rate at 20 bps. CRC-8 checksum implemented
-- v0.3 : whisprr 
+- v0.3 : whisprr and quiet bands added
 
 ## License
 
