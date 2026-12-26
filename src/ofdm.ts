@@ -4,6 +4,7 @@ finds a chirp, then reads phase changes on a
 row of high-frequency carriers (the 2 to 48 bump) */
 
 import { fft, relative, times, type Point } from "./spectrum";
+import { decodePayloadSymbol, encodePayloadSymbol, PAYLOAD_BYTES_PER_SYMBOL } from "./fec";
 
 export const SAMPLE_RATE = 48000;
 export const FRAME_BYTES = 512;
@@ -14,6 +15,8 @@ const PREFIX = 256;
 const SYMBOL = SIZE + PREFIX;
 const CHIRP = 640;
 const GAP = 256;
+const FEC_FLAG = 0x80;
+const CRC_BYTES = 4;
 const CARRIERS = Array.from({ length: 48 }, (_, i) => i + 128);
 const CHIRP_START = CARRIERS[0] * SAMPLE_RATE / SIZE;
 const CHIRP_END = CARRIERS[CARRIERS.length - 1] * SAMPLE_RATE / SIZE;
@@ -76,14 +79,13 @@ function readSymbol(input: number[], start: number) {
 
 export function modulate({ kind, data }: Packet) {
   if (data.length > FRAME_BYTES) throw new RangeError("Frame is too long.");
-  const header = Uint8Array.of(kind, data.length >> 8, data.length & 255, 0);
+  const header = Uint8Array.of(kind, FEC_FLAG | (data.length >> 8), data.length & 255, 0);
   header[3] = crc32(header.subarray(0, 3)) & 255;
-  const payload = new Uint8Array(data.length + 4);
+  const payload = new Uint8Array(data.length + CRC_BYTES);
   payload.set(data);
   new DataView(payload.buffer).setUint32(data.length, crc32(data));
   const headerBits = bitsOf(header);
-  const payloadBits = bitsOf(payload);
-  const count = Math.ceil(payloadBits.length / CARRIERS.length);
+  const count = Math.ceil(payload.length / PAYLOAD_BYTES_PER_SYMBOL);
   const out = new Float32Array(CHIRP + GAP + SYMBOL * (2 + count) + TRAILING_SILENCE_SAMPLES);
   CHIRP_PHASES.forEach(([x], i) => { out[i] = x * 0.55; });
   let points = TRAINING;
@@ -92,7 +94,7 @@ export function modulate({ kind, data }: Packet) {
   start += SYMBOL;
 
   for (const bits of [headerBits, ...Array.from({ length: count }, (_, i) =>
-    payloadBits.slice(i * CARRIERS.length, (i + 1) * CARRIERS.length),
+    encodePayloadSymbol(payload, i * PAYLOAD_BYTES_PER_SYMBOL),
   )]) {
     points = points.map((point, i) => times(point, bits[i] ? [-1, 0] : [1, 0]));
     writeSymbol(out, start, points);
@@ -110,14 +112,17 @@ export class OfdmReceiver {
     chirps: 0,
     rejectedHeaders: 0,
     rejectedPayloads: 0,
+    correctedCodewords: 0,
     decoded: 0,
   };
   private input: number[] = [];
   private cursor = 0;
   private symbolStart = 0;
   private points: Point[] | null = null;
-  private header: Uint8Array | null = null;
-  private values: number[] = [];
+  private frame: Uint8Array | null = null;
+  private frameKind = 0;
+  private frameOffset = 0;
+  private frameCorrections = 0;
 
   constructor(private readonly receive: (packet: Packet, frameSamples: number) => void) {}
 
@@ -146,31 +151,35 @@ export class OfdmReceiver {
       const soft = next.map((point, i) => relative(point, this.points![i])[0]);
       this.points = next;
 
-      if (!this.header) {
+      if (!this.frame) {
         const header = bytesOf(soft.slice(0, 32));
-        const length = header[1] * 256 + header[2];
-        if (length > FRAME_BYTES || (crc32(header.subarray(0, 3)) & 255) !== header[3]) {
+        const length = (header[1] & ~FEC_FLAG) * 256 + header[2];
+        if (!(header[1] & FEC_FLAG) || length > FRAME_BYTES ||
+            (crc32(header.subarray(0, 3)) & 255) !== header[3]) {
           this.diagnostics.rejectedHeaders++;
           this.reset(this.cursor + CHIRP);
         } else {
-          this.header = header;
+          this.frame = new Uint8Array(length + CRC_BYTES);
+          this.frameKind = header[0];
         }
       } else {
-        this.values.push(...soft);
-        const length = this.header[1] * 256 + this.header[2];
-        if (this.values.length < (length + 4) * 8) continue;
-        const frame = bytesOf(this.values.slice(0, (length + 4) * 8));
+        const frame = this.frame;
+        this.frameCorrections += decodePayloadSymbol(soft, frame, this.frameOffset);
+        this.frameOffset += PAYLOAD_BYTES_PER_SYMBOL;
+        if (this.frameOffset < frame.length) continue;
+        const length = frame.length - CRC_BYTES;
         const data = frame.slice(0, length);
         const valid = new DataView(frame.buffer).getUint32(length) === crc32(data);
-        const kind = this.header[0];
+        const kind = this.frameKind;
         const frameSamples = this.symbolStart - this.cursor;
-        this.reset(this.symbolStart - 80);
         if (valid) {
           this.diagnostics.decoded++;
-          this.receive({ kind, data }, frameSamples);
+          this.diagnostics.correctedCodewords += this.frameCorrections;
         } else {
           this.diagnostics.rejectedPayloads++;
         }
+        this.reset(this.symbolStart - 80);
+        if (valid) this.receive({ kind, data }, frameSamples);
       }
     }
   }
@@ -222,8 +231,9 @@ export class OfdmReceiver {
   private reset(cursor: number) {
     this.cursor = Math.max(0, cursor);
     this.points = null;
-    this.header = null;
-    this.values = [];
+    this.frame = null;
+    this.frameOffset = 0;
+    this.frameCorrections = 0;
     this.trim();
   }
 }

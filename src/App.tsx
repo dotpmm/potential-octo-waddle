@@ -135,6 +135,7 @@ function App() {
               <li>Chirps detected · {diagnostics.chirps}</li>
               <li>Headers rejected · {diagnostics.rejectedHeaders}</li>
               <li>Payloads rejected · {diagnostics.rejectedPayloads}</li>
+              <li>Codewords corrected in decoded messages · {diagnostics.correctedCodewords}</li>
               <li>Messages decoded · {diagnostics.decoded}</li>
             </ul>
           </details>

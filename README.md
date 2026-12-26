@@ -30,6 +30,8 @@ This seems like an interesting rabbit hole to dive into, especially given the gr
 
   a short rising chirp gives the receiver a start marker. then a reference block gives it something to compare the first data-bearing block against. the header tells it the packet type and length, and the message itself gets a CRC-32 checksum. we also bumped the maximum message size from 64 to 512 bytes
 
+  the payload now uses Hamming error correction. four carriers out of every twelve carry parity bits, so each block carries four payload bytes instead of six. that gives up to 1,200 payload bit/s before framing and the CRC. 
+
 
 ## Progress : 
 
