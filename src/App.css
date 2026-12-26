@@ -129,7 +129,3 @@ button:disabled {
 .transfer-stats:not(:empty) {
     margin-top: 10px;
 }
-
-.transfer-stats a {
-    color: inherit;
-}

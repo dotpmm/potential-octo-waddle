@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { listenAudio, sendAudio, type ReceiveDiagnostics, type TransferStats } from "./audio";
 import { FRAME_BYTES as MAX_BYTES, type Band } from "./ofdm";
-import { recordingWav, RECORDING_SAMPLES } from "./recording";
 import "./App.css";
 
 type Mode = "idle" | "sending" | "starting" | "listening";
@@ -21,43 +20,12 @@ function App() {
   const [band, setBand] = useState<Band>("standard");
   const [status, setStatus] = useState("");
   const [diagnostics, setDiagnostics] = useState<ReceiveDiagnostics | null>(null);
-  const [isRecording, setIsRecording] = useState(false);
-  const [recording, setRecording] = useState<Float32Array | null>(null);
-  const [recordingUrl, setRecordingUrl] = useState<string | null>(null);
-  const recordingBuffer = useRef<{ samples: Float32Array; used: number } | null>(null);
   const action = useRef<AbortController | null>(null);
   const payload = new TextEncoder().encode(text);
   const tooLong = payload.length > MAX_BYTES;
   const receiving = mode === "listening" || mode === "starting";
 
   useEffect(() => () => action.current?.abort(), []);
-  useEffect(() => {
-    if (!recording) {
-      setRecordingUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(recordingWav(recording));
-    setRecordingUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [recording]);
-
-  function stopRecording() {
-    const buffer = recordingBuffer.current;
-    if (!buffer) return;
-    recordingBuffer.current = null;
-    setIsRecording(false);
-    if (buffer.used > 0) setRecording(buffer.samples.subarray(0, buffer.used));
-  }
-
-  function recordSamples(samples: Float32Array) {
-    const buffer = recordingBuffer.current;
-    if (!buffer) return;
-    const remaining = buffer.samples.length - buffer.used;
-    const captured = samples.subarray(0, remaining);
-    buffer.samples.set(captured, buffer.used);
-    buffer.used += captured.length;
-    if (buffer.used === buffer.samples.length) stopRecording();
-  }
 
   async function run(direction: "send" | "receive") {
     if (action.current) return;
@@ -79,7 +47,6 @@ function App() {
           (text, stats) => setReceived({ text, stats }),
           () => setMode("listening"),
           setDiagnostics,
-          recordSamples,
         );
       }
     } catch (error) {
@@ -93,7 +60,6 @@ function App() {
         );
       }
     } finally {
-      stopRecording();
       action.current = null;
       setMode("idle");
     }
@@ -189,25 +155,6 @@ function App() {
               <li>Codewords corrected in decoded messages · {diagnostics.correctedCodewords}</li>
               <li>Messages decoded · {diagnostics.decoded}</li>
             </ul>
-            <p>Record up to 8 seconds of the receiver input. Send one short message while recording.</p>
-            <button
-              type="button"
-              disabled={mode !== "listening"}
-              onClick={() => {
-                if (isRecording) {
-                  stopRecording();
-                  return;
-                }
-                recordingBuffer.current = { samples: new Float32Array(RECORDING_SAMPLES), used: 0 };
-                setRecording(null);
-                setIsRecording(true);
-              }}
-            >
-              {isRecording ? "Stop recording" : "Record test audio"}
-            </button>
-            {recording && recordingUrl && (
-              <p><a href={recordingUrl} download="klang-receiver.wav">Download test WAV</a></p>
-            )}
           </details>
         )}
       </section>
