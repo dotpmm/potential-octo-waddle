@@ -1,15 +1,21 @@
 /* just 2 buttons, enough */
 
 import { useEffect, useRef, useState } from "react";
-import { listenAudio, sendAudio } from "./audio";
+import { listenAudio, sendAudio, type TransferStats } from "./audio";
 import { FRAME_BYTES as MAX_BYTES } from "./ofdm";
 import "./App.css";
 
 type Mode = "idle" | "sending" | "starting" | "listening";
 
+function formatTransfer({ bytes, seconds }: TransferStats) {
+  const bps = Math.round((bytes * 8) / seconds);
+  return `${bps.toLocaleString()} bps · ${bytes} bytes in ${seconds.toFixed(3)} s`;
+}
+
 function App() {
   const [text, setText] = useState("");
-  const [message, setMessage] = useState("");
+  const [sent, setSent] = useState<TransferStats | null>(null);
+  const [received, setReceived] = useState<{ text: string; stats: TransferStats } | null>(null);
   const [mode, setMode] = useState<Mode>("idle");
   const [status, setStatus] = useState("");
   const action = useRef<AbortController | null>(null);
@@ -28,11 +34,14 @@ function App() {
 
     try {
       if (direction === "send") {
-        await sendAudio(payload, controller.signal);
+        const stats = await sendAudio(payload, controller.signal);
+        if (!controller.signal.aborted) setSent(stats);
         setStatus(controller.signal.aborted ? "Stopped." : "Played.");
       } else {
-        await listenAudio(controller.signal, setMessage, () =>
-          setMode("listening"),
+        await listenAudio(
+          controller.signal,
+          (text, stats) => setReceived({ text, stats }),
+          () => setMode("listening"),
         );
       }
     } catch (error) {
@@ -84,6 +93,9 @@ function App() {
         >
           {mode === "sending" ? "Stop sending" : "Send"}
         </button>
+        <div className="transfer-stats" role="status">
+          {sent && `Last send · ${formatTransfer(sent)}`}
+        </div>
       </section>
 
       <section className="receive" aria-labelledby="receive-title">
@@ -99,14 +111,17 @@ function App() {
             {receiving ? "Stop listening" : "Listen"}
           </button>
         </div>
-        <p className={message ? "received" : "empty"} aria-live="polite">
-          {message ||
+        <p className={received?.text ? "received" : "empty"} aria-live="polite">
+          {received?.text ||
             (mode === "listening"
               ? "Listening…"
               : mode === "starting"
                 ? "Opening microphone…"
                 : "Nothing yet")}
         </p>
+        <div className="transfer-stats" role="status">
+          {received && `Last receive · ${formatTransfer(received.stats)}`}
+        </div>
       </section>
       <p className="status" role="status">
         {status}

@@ -7,6 +7,7 @@ import { fft, relative, times, type Point } from "./spectrum";
 
 export const SAMPLE_RATE = 48000;
 export const FRAME_BYTES = 512;
+export const TRAILING_SILENCE_SAMPLES = 192;
 
 const SIZE = 1024;
 const PREFIX = 256;
@@ -80,7 +81,7 @@ export function modulate({ kind, data }: Packet) {
   const headerBits = bitsOf(header);
   const payloadBits = bitsOf(payload);
   const count = Math.ceil(payloadBits.length / CARRIERS.length);
-  const out = new Float32Array(CHIRP + GAP + SYMBOL * (2 + count) + 192);
+  const out = new Float32Array(CHIRP + GAP + SYMBOL * (2 + count) + TRAILING_SILENCE_SAMPLES);
   CHIRP_PHASES.forEach(([x], i) => { out[i] = x * 0.55; });
   let points = TRAINING;
   let start = CHIRP + GAP;
@@ -108,7 +109,7 @@ export class OfdmReceiver {
   private header: Uint8Array | null = null;
   private values: number[] = [];
 
-  constructor(private readonly receive: (packet: Packet) => void) {}
+  constructor(private readonly receive: (packet: Packet, frameSamples: number) => void) {}
 
   push(chunk: Float32Array) {
     for (const sample of chunk) this.input.push(sample);
@@ -150,8 +151,9 @@ export class OfdmReceiver {
         const data = frame.slice(0, length);
         const valid = new DataView(frame.buffer).getUint32(length) === crc32(data);
         const kind = this.header[0];
+        const frameSamples = this.symbolStart - this.cursor;
         this.reset(this.symbolStart - 80);
-        if (valid) this.receive({ kind, data });
+        if (valid) this.receive({ kind, data }, frameSamples);
       }
     }
   }

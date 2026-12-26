@@ -1,7 +1,17 @@
 /* we are calling it the whispr modem  */
 
 import captureUrl from "./capture.ts?worker&url";
-import { modulate, OfdmReceiver, SAMPLE_RATE } from "./ofdm";
+import {
+  modulate,
+  OfdmReceiver,
+  SAMPLE_RATE,
+  TRAILING_SILENCE_SAMPLES,
+} from "./ofdm";
+
+export interface TransferStats {
+  bytes: number;
+  seconds: number;
+}
 
 function checkSampleRate(context: AudioContext) {
   if (context.sampleRate <= 39_000) {
@@ -36,6 +46,10 @@ export async function sendAudio(payload: Uint8Array, signal: AbortSignal) {
       signal.addEventListener("abort", stop, { once: true });
       source.start();
     });
+    return {
+      bytes: payload.length,
+      seconds: (samples.length - TRAILING_SILENCE_SAMPLES) / context.sampleRate,
+    };
   } finally {
     await context.close();
   }
@@ -43,7 +57,7 @@ export async function sendAudio(payload: Uint8Array, signal: AbortSignal) {
 
 export async function listenAudio(
   signal: AbortSignal,
-  onMessage: (text: string) => void,
+  onMessage: (text: string, stats: TransferStats) => void,
   onReady: () => void,
 ) {
   if (!navigator.mediaDevices?.getUserMedia) {
@@ -70,7 +84,13 @@ export async function listenAudio(
     await context.audioWorklet.addModule(captureUrl);
     signal.throwIfAborted();
 
-    const receiver = new OfdmReceiver(packet => onMessage(new TextDecoder().decode(packet.data)));
+    const decoder = new TextDecoder();
+    const receiver = new OfdmReceiver((packet, frameSamples) => {
+      onMessage(decoder.decode(packet.data), {
+        bytes: packet.data.length,
+        seconds: frameSamples / context.sampleRate,
+      });
+    });
     capture = new AudioWorkletNode(context, "klang-capture", {
       numberOfInputs: 1,
       numberOfOutputs: 0,

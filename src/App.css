@@ -28,7 +28,8 @@ h2 {
 
 .count,
 .empty,
-.status {
+.status,
+.transfer-stats {
     color: #a6a6a6;
 }
 .count {
@@ -96,4 +97,12 @@ button:disabled {
     min-height: 1.5rem;
     margin: 10px 0 0;
     font-size: 0.85rem;
+}
+
+.transfer-stats {
+    font-size: 0.85rem;
+}
+
+.transfer-stats:not(:empty) {
+    margin-top: 10px;
 }
